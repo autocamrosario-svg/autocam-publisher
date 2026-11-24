@@ -1,0 +1,7 @@
+{
+  "name": "autocam-publisher",
+  "private": true,
+  "type": "module",
+  "scripts": { "publish": "node publish.js" },
+  "dependencies": { "firebase-admin": "^13.0.0" }
+}
