@@ -163,12 +163,29 @@ function previewUrl(out) {
   throw new Error("no encontré la URL de la vista previa: " + tail(out, 200));
 }
 
+/* ---------- límite de uso: 3 mensajes a Claude por día (hora de Argentina) ----------
+   El panel ya lo controla; esto es el respaldo para que nunca se gasten créditos de más. */
+const MAX_PER_DAY = 3;
+const LIMIT_MSG = "Excede el uso de tokens/créditos de hoy: se pueden hacer hasta 3 cambios por día. Mañana vas a poder pedir más.";
+// inicio del día en Argentina (UTC-3, sin horario de verano)
+const dayStartAR = ms => { const d = new Date(ms - 3 * 3600e3); d.setUTCHours(0, 0, 0, 0); return new Date(d.getTime() + 3 * 3600e3); };
+async function overLimit(d) {
+  const t = millis(d.data().createdAt) || Date.now();
+  const s = await EDITS.where("createdAt", ">=", dayStartAR(t)).get();
+  return s.docs.filter(x => x.id !== d.id && !x.data().limited && millis(x.data().createdAt) < t).length >= MAX_PER_DAY;
+}
+
 /* ---------- pedido pendiente ---------- */
 async function handlePending(d, claudeTimeout) {
   if (!(await claim(d.ref, "pending", "working"))) return;
   const m = d.data(), T = threadOf(d), B = branchOf(T);
   console.log("trabajando", d.id, "hilo", T);
   try {
+    if (await overLimit(d)) {
+      await d.ref.update({ status: "error", limited: true, error: LIMIT_MSG, doneAt: ts() });
+      console.log("límite diario", d.id);
+      return;
+    }
     // 1) rama del hilo
     prepare();
     if (remoteHas(B)) git("checkout", "-q", "-f", "-B", B, `origin/${B}`);
